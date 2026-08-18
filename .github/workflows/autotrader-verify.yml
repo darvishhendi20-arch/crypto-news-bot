@@ -1,0 +1,46 @@
+name: Verify autonomous Solana trader
+
+on:
+  push:
+    branches: ['autotrader/**']
+  pull_request:
+    paths:
+      - 'autotrader/**'
+      - '.github/workflows/autotrader-verify.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autotrader-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Locate latest bundle
+        run: |
+          set -euo pipefail
+          BUNDLE="$(ls -1 autotrader/solana_jupiter_autotrader_v*.zip | sort -V | tail -1)"
+          test -n "$BUNDLE"
+          echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
+      - name: Extract clean workspace
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/autotrader-verify
+          mkdir -p /tmp/autotrader-verify
+          unzip -q "$BUNDLE" -d /tmp/autotrader-verify
+      - name: Fail-closed verification
+        working-directory: /tmp/autotrader-verify
+        run: python scripts/verify.py
+      - name: Live mode must remain disabled in repository defaults
+        working-directory: /tmp/autotrader-verify
+        run: |
+          set -euo pipefail
+          ! grep -R --exclude='.env.example' --exclude='README.md' --exclude='RUNBOOK.md' --exclude='DEPLOYMENT.md' -E 'LIVE_TRADING[=:][[:space:]]*true' .
